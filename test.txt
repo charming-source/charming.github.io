@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>特教班生字練習練習器 (語音版)</title>
+    <style>
+        :root {
+            --primary-color: #ff9800;
+            --bg-color: #f1f8e9;
+        }
+        body {
+            font-family: 'Microsoft JhengHei', sans-serif;
+            background-color: var(--bg-color);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        /* 學生練習區 */
+        #quiz-container {
+            width: 100%;
+            max-width: 600px;
+            background: white;
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 8px 16px rgba(0,0,0,0.1);
+            text-align: center;
+            margin-bottom: 40px;
+        }
+        /* 大喇叭播放按鈕 */
+        #audio-trigger-btn {
+            background-color: var(--primary-color);
+            color: white;
+            border: none;
+            border-radius: 50%;
+            width: 140px;
+            height: 140px;
+            font-size: 4.5rem;
+            cursor: pointer;
+            box-shadow: 0 6px 12px rgba(0,0,0,0.2);
+            margin: 20px auto 30px auto;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: transform 0.1s;
+        }
+        #audio-trigger-btn:active {
+            transform: scale(0.9);
+        }
+        .options-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+        .option-btn {
+            background-color: #e8f5e9;
+            border: 3px solid #4caf50;
+            border-radius: 15px;
+            font-size: 3rem;
+            padding: 20px;
+            cursor: pointer;
+            transition: all 0.2s;
+            min-height: 100px;
+        }
+        .option-btn:active {
+            transform: scale(0.95);
+        }
+        #feedback {
+            font-size: 2.5rem;
+            font-weight: bold;
+            margin-top: 20px;
+            height: 50px;
+        }
+        /* 教師管理區 */
+        #admin-container {
+            width: 100%;
+            max-width: 600px;
+            background: #eceff1;
+            border-radius: 15px;
+            padding: 20px;
+            border: 2px dashed #90a4ae;
+        }
+        h2 { color: #37474f; margin-top: 0; }
+        .input-group {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+        input {
+            flex: 1;
+            font-size: 1.2rem;
+            padding: 10px;
+            border: 1px solid #b0bec5;
+            border-radius: 5px;
+        }
+        button.admin-btn {
+            font-size: 1.2rem;
+            padding: 10px 20px;
+            background-color: #37474f;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+        #word-list {
+            list-style: none;
+            padding: 0;
+            max-height: 150px;
+            overflow-y: auto;
+            background: white;
+            border-radius: 5px;
+            padding: 5px;
+        }
+        .word-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px;
+            border-bottom: 1px solid #eee;
+            font-size: 1.2rem;
+        }
+        .delete-btn {
+            background-color: #ff5252;
+            color: white;
+            border: none;
+            border-radius: 3px;
+            padding: 3px 8px;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="quiz-container">
+        <div style="font-size: 1.8rem; color: #555; font-weight: bold;">聽聲音，選出正確的字：</div>
+        
+        <button id="audio-trigger-btn" onclick="speakCurrentAnswer()">📢</button>
+        
+        <div class="options-grid">
+            <button class="option-btn" onclick="checkAnswer(0)"></button>
+            <button class="option-btn" onclick="checkAnswer(1)"></button>
+            <button class="option-btn" onclick="checkAnswer(2)"></button>
+            <button class="option-btn" onclick="checkAnswer(3)"></button>
+        </div>
+        <div id="feedback"></div>
+    </div>
+
+    <div id="admin-container">
+        <h2>⚙️ 教師管理後台</h2>
+        <div class="input-group">
+            <input type="text" id="new-word" placeholder="輸入要練習的生字 (例如：車)">
+            <button class="admin-btn" onclick="addWord()">新增生字</button>
+        </div>
+        <div>
+            <strong>目前生字庫（已自動儲存）：</strong>
+            <ul id="word-list"></ul>
+        </div>
+    </div>
+
+    <script>
+        // 預設生字庫
+        const defaultWords = ["大", "小", "山", "水", "日", "月", "人", "手"];
+        let wordBank = [];
+        let currentAnswer = "";
+        let isSystemReady = false;
+
+        // 初始化
+        function init() {
+            const savedWords = localStorage.getItem('specialEdAudioWords');
+            if (savedWords) {
+                wordBank = JSON.parse(savedWords);
+            } else {
+                wordBank = [...defaultWords];
+                saveToStorage();
+            }
+            renderWordList();
+            
+            // 延遲出題，確保平板語音系統載入完成
+            setTimeout(() => {
+                isSystemReady = true;
+                nextQuestion();
+            }, 500);
+        }
+
+        // 儲存資料
+        function saveToStorage() {
+            localStorage.setItem('specialEdAudioWords', JSON.stringify(wordBank));
+        }
+
+        // 語音播放核心功能
+        function speakCurrentAnswer() {
+            if (!currentAnswer) return;
+            // 停止之前正在播放的聲音
+            window.speechSynthesis.cancel();
+            
+            const utterance = new SpeechSynthesisUtterance(currentAnswer);
+            utterance.lang = 'zh-TW'; // 設定為台灣中文
+            utterance.rate = 0.7;     // 放慢語速（預設是 1，0.7 適合特教學生聆聽）
+            window.speechSynthesis.speak(utterance);
+        }
+
+        // 新增生字
+        function addWord() {
+            const input = document.getElementById('new-word');
+            const word = input.value.trim();
+            if (word && !wordBank.includes(word)) {
+                wordBank.push(word);
+                saveToStorage();
+                renderWordList();
+                input.value = '';
+                if(wordBank.length >= 4) {
+                    nextQuestion();
+                }
+            }
+        }
+
+        // 刪除生字
+        function deleteWord(index) {
+            wordBank.splice(index, 1);
+            saveToStorage();
+            renderWordList();
+            nextQuestion();
+        }
+
+        // 渲染教師清單
+        function renderWordList() {
+            const listUl = document.getElementById('word-list');
+            listUl.innerHTML = '';
+            wordBank.forEach((word, index) => {
+                const li = document.createElement('li');
+                li.className = 'word-item';
+                li.innerHTML = `<span>${word}</span> <button class="delete-btn" onclick="deleteWord(${index})">刪除</button>`;
+                listUl.appendChild(li);
+            });
+        }
+
+        // 出題邏輯
+        function nextQuestion() {
+            const feedback = document.getElementById('feedback');
+            feedback.innerText = "";
+            
+            const buttons = document.querySelectorAll('.option-btn');
+
+            if (wordBank.length < 4) {
+                document.getElementById('audio-trigger-btn').style.display = "none";
+                buttons.forEach(btn => btn.innerText = "請先新增足夠生字");
+                return;
+            } else {
+                document.getElementById('audio-trigger-btn').style.style = "flex";
+            }
+
+            // 隨機選出正確答案
+            const randomIndex = Math.floor(Math.random() * wordBank.length);
+            currentAnswer = wordBank[randomIndex];
+
+            // 自動播放聲音（部分平板因隱私限制需手動點擊喇叭，此處做自動嘗試）
+            if(isSystemReady) {
+                speakCurrentAnswer();
+            }
+
+            // 製作四個選項（1正3反）
+            let options = [currentAnswer];
+            let remainingWords = wordBank.filter(w => w !== currentAnswer);
+            
+            remainingWords.sort(() => 0.5 - Math.random());
+            for(let i=0; i<3; i++) {
+                if(remainingWords[i]) options.push(remainingWords[i]);
+            }
+
+            // 打亂選項順序
+            options.sort(() => 0.5 - Math.random());
+
+            // 顯示文字到按鈕上，並還原顏色
+            buttons.forEach((btn, index) => {
+                btn.innerText = options[index] || "";
+                btn.style.backgroundColor = "#e8f5e9"; 
+            });
+        }
+
+        // 檢查答案
+        function checkAnswer(btnIndex) {
+            if (wordBank.length < 4) return;
+            
+            const buttons = document.querySelectorAll('.option-btn');
+            const selectedText = buttons[btnIndex].innerText;
+            const feedback = document.getElementById('feedback');
+
+            if (selectedText === currentAnswer) {
+                feedback.innerText = "⭕ 太棒了！";
+                feedback.style.color = "#4CAF50";
+                buttons[btnIndex].style.backgroundColor = "#c8e6c9";
+                
+                // 答對時也發出聲音讚美
+                const praise = new SpeechSynthesisUtterance("太棒了");
+                praise.lang = 'zh-TW';
+                window.speechSynthesis.speak(praise);
+
+                setTimeout(nextQuestion, 1800);
+            } else {
+                feedback.innerText = "❌ 再試試看！";
+                feedback.style.color = "#f44336";
+                buttons[btnIndex].style.backgroundColor = "#ffcdd2";
+                
+                // 答錯時語音提示
+                const retry = new SpeechSynthesisUtterance("再試試看");
+                retry.lang = 'zh-TW';
+                window.speechSynthesis.speak(retry);
+            }
+        }
+
+        // 啟動
+        init();
+    </script>
+</body>
+</html>
